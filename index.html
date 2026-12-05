@@ -1,0 +1,1856 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>小事秘書 記帳與資產儀表板</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#0a0910">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="記帳資產">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <script src="shim.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --page-plane:     #0a0910; /* 底色(黑色系,帶一點點原本紫色底蘊) */
+      --surface-1:      #131118;
+      --surface-2:      #1c1926;
+      --text-primary:   #eeeafb;
+      --text-secondary: #a79fcb;
+      --text-muted:     #726b93;
+      --gridline:       #221f2c;
+      --baseline:       #322d40;
+      --border:         rgba(255,255,255,0.09);
+
+      --accent-primary: #453f7e; /* 主色(降飽和),用於主要按鈕 */
+      --accent-ui:      #8a84d0; /* 輔色(降飽和),用於互動態(hover/active) */
+
+      --flow-accent:   #6bbca1; /* 強調色階(亮,降飽和),用於每月收支的收入長條、資產配置最大宗、支出項目第一名 */
+      --flow-accent-2: #2d8e6f; /* 強調色階(暗,降飽和),用於支出項目分布第二名 */
+
+      --seq-100: #221e42; /* 淨資產趨勢區域填色,保留一點紫色底蘊,不讓填色跟黑底融在一起 */
+      --seq-450: #8a84d0;
+
+      --status-good:     #97c459;
+      --status-critical: #f09595;
+      --accent-orange:   #ff8a3d; /* 亮橘色,用於收入環圈圖中心的收支淨額為負數時 */
+
+      --cat-yellow-bg:   #fac775;
+      --cat-yellow-text: #14122e;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page-plane);
+      color: var(--text-primary);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 48px; }
+    h1 { font-size: 20px; margin: 4px 0 20px; letter-spacing: 0.2px; }
+    h2 { font-size: 15px; color: var(--text-secondary); margin: 0 0 12px; font-weight: 600; }
+
+    .stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-tile {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }
+    .stat-tile .label { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+    .stat-tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: proportional-nums; }
+    .stat-tile.hero .value { font-size: 32px; }
+    .stat-tile .sub { font-size: 12px; color: var(--text-muted); margin-top: 4px; }
+
+    .pie-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 720px) { .pie-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface-1);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+      overflow-x: auto;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.25);
+    }
+    .card canvas { max-height: 260px; }
+
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--gridline); white-space: nowrap; }
+    thead th { background: var(--cat-yellow-bg); color: var(--cat-yellow-text); font-weight: 600; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .row-actions { white-space: nowrap; text-align: right; }
+    .icon-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      margin-left: 4px;
+    }
+    .icon-btn:hover { border-color: var(--accent-ui); color: var(--accent-ui); }
+    .icon-btn.danger:hover { border-color: var(--status-critical); color: var(--status-critical); }
+    .icon-btn.active { border-color: var(--accent-ui); color: var(--accent-ui); background: rgba(127,119,221,0.12); }
+
+    select.period-select {
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+
+    .pl-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+    .pl-tag.good { color: var(--status-good); }
+    .pl-tag.bad { color: var(--status-critical); }
+
+    .stat-edit-btn { padding: 1px 6px; font-size: 11px; margin-left: 4px; vertical-align: 1px; }
+    .asset-edit-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .asset-edit-row .asset-edit-label { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+    .asset-edit-row input {
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 13px;
+      font-family: inherit;
+      width: 100px;
+    }
+    .asset-edit-actions { display: flex; gap: 6px; margin-top: 4px; }
+
+    .empty-note { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
+    .category-detail { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--gridline); }
+    .category-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 14px; color: var(--text-secondary); }
+    .category-detail-scroll { overflow-x: auto; }
+    .loading { color: var(--text-muted); font-size: 13px; }
+
+    .ledger-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+    .ledger-form .field { display: flex; flex-direction: column; gap: 4px; }
+    .ledger-form .field label { display: none; font-size: 12px; color: var(--text-secondary); }
+    .ledger-form input, .ledger-form select {
+      background: var(--surface-2);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .ledger-form input[type="number"] { width: 130px; }
+    .ledger-form input[type="text"] { width: 150px; }
+    .ledger-form input[type="date"] { color-scheme: dark; }
+    .ledger-form button {
+      background: var(--accent-primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 11px 20px;
+      font-size: 15px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .ledger-form button:disabled { opacity: 0.6; cursor: default; }
+    .ledger-form button.btn-secondary {
+      background: transparent;
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+    }
+
+    /* 資產配置:勾選要納入環圈圖與中心總額的項目 */
+    .alloc-toggles { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .alloc-toggles label {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 6px 12px; font-size: 13px; color: var(--text-secondary); cursor: pointer;
+    }
+    .alloc-toggles label:has(input:checked) { border-color: var(--accent-ui); color: var(--text-primary); }
+    .alloc-toggles input { accent-color: var(--accent-ui); margin: 0; width: 16px; height: 16px; }
+
+    /* 記帳方塊下方的分組選項:一次只顯示一組 */
+    .tab-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      background: var(--surface-1);
+      color: var(--text-secondary);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 6px;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .tab-btn:hover { border-color: var(--accent-ui); color: var(--accent-ui); }
+    .tab-btn.active { background: var(--accent-primary); border-color: var(--accent-primary); color: #fff; }
+    .tab-panel { display: flex; flex-direction: column; gap: 16px; }
+    .tab-panel[hidden] { display: none; }
+    .tab-panel > .card, .tab-panel > .stat-row { margin: 0 !important; }
+    @media (max-width: 720px) {
+      .tab-bar { gap: 6px; }
+      .tab-btn { flex-direction: column; gap: 2px; padding: 8px 2px; font-size: 12px; }
+      .tab-btn .tab-icon { font-size: 18px; }
+    }
+
+    /* 類別選單:網頁自繪,不呼叫手機系統原生選單 */
+    .combo { position: relative; }
+    .combo-menu {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      z-index: 20;
+      min-width: 100%;
+      width: max-content;
+      max-width: 280px;
+      max-height: 260px;
+      overflow-y: auto;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+      padding: 4px 0;
+    }
+    .combo-menu[hidden] { display: none; }
+    .combo-item { padding: 9px 12px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+    .combo-item.active, .combo-item:hover { background: rgba(127,119,221,0.18); color: var(--accent-ui); }
+    .combo-item.add { color: var(--flow-accent); border-top: 1px solid var(--gridline); }
+    .combo-item.hint { color: var(--text-muted); cursor: default; background: none; }
+
+    @media (max-width: 720px) {
+      .combo-menu { width: 100%; max-width: none; }
+      .combo-item { padding: 12px 14px; font-size: 16px; }
+      .ledger-form { flex-direction: column; align-items: stretch; }
+      .ledger-form .field { width: 100%; }
+      /* 標題只佔文字寬度,避免點到旁邊空白處也觸發 label 聚焦輸入框、跳出鍵盤 */
+      .ledger-form .field label { display: block; align-self: flex-start; }
+      .ledger-form input, .ledger-form select,
+      .ledger-form input[type="text"], .ledger-form input[type="number"] { width: 100%; box-sizing: border-box; padding: 12px 14px; font-size: 16px; }
+      .ledger-form button { width: 100%; padding: 13px; font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:20px;">
+      <h1 style="margin:4px 0 0;">小事秘書 記帳與資產儀表板</h1>
+    </div>
+
+    <div class="card" style="margin-bottom:16px; overflow:visible;">
+      <h2 id="ledgerFormTitle">新增記帳</h2>
+      <div id="quickAddChips" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px;"></div>
+      <form class="ledger-form" id="ledgerForm">
+        <input type="hidden" id="f-row" value="">
+        <div class="field">
+          <label for="f-date">日期</label>
+          <input type="date" id="f-date" required>
+        </div>
+        <div class="field">
+          <label for="f-type">收支類型</label>
+          <select id="f-type">
+            <option value="支出">支出</option>
+            <option value="收入">收入</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-category">類別</label>
+          <div class="combo">
+            <input type="text" id="f-category" placeholder="類別(點選／搜尋)" autocomplete="off" required>
+            <div class="combo-menu" id="f-category-menu" role="listbox" hidden></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="f-desc">項目說明</label>
+          <input type="text" id="f-desc" placeholder="項目說明">
+        </div>
+        <div class="field">
+          <label for="f-currency">幣別</label>
+          <select id="f-currency">
+            <option value="TWD">TWD 台幣</option>
+            <option value="USD">USD 美金</option>
+            <option value="JPY">JPY 日圓</option>
+            <option value="AUD">AUD 澳幣</option>
+            <option value="EUR">EUR 歐元</option>
+            <option value="GBP">GBP 英鎊</option>
+            <option value="HKD">HKD 港幣</option>
+            <option value="CNY">CNY 人民幣</option>
+            <option value="KRW">KRW 韓元</option>
+            <option value="THB">THB 泰銖</option>
+            <option value="SGD">SGD 新加坡幣</option>
+            <option value="NZD">NZD 紐元</option>
+            <option value="CAD">CAD 加拿大幣</option>
+            <option value="CHF">CHF 瑞士法郎</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-amount">金額</label>
+          <input type="number" id="f-amount" placeholder="金額" required>
+        </div>
+        <div class="field">
+          <label for="f-method">支付方式</label>
+          <select id="f-method">
+            <option value="">支付方式(未選)</option>
+            <option value="現金">現金</option>
+            <option value="信用卡">信用卡</option>
+            <option value="銀行轉帳">銀行轉帳</option>
+            <option value="行動支付">行動支付</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div class="field" id="f-account-wrap" style="display:none;">
+          <label for="f-account" id="f-account-label">帳戶／卡別</label>
+          <select id="f-account"><option value="">請選擇</option></select>
+        </div>
+        <div class="field">
+          <label for="f-note">備註</label>
+          <input type="text" id="f-note" placeholder="備註">
+        </div>
+        <button type="submit" id="f-submit">新增</button>
+        <button type="button" id="f-cancel" class="btn-secondary" style="display:none;">取消編輯</button>
+      </form>
+      <div class="empty-note" id="ledgerFormMsg"></div>
+      <div class="empty-note" id="offlineQueueIndicator" style="display:none; color: var(--accent-orange);"></div>
+
+      <div class="empty-note" id="fixedEntriesLabel" style="display:none; margin-top:14px; margin-bottom:6px;">固定收支快速輸入</div>
+      <div id="fixedEntryChips" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+    </div>
+
+    <nav class="tab-bar" role="tablist">
+      <button type="button" class="tab-btn" role="tab" data-panel="ledger"><span class="tab-icon">📒</span><span>記帳明細</span></button>
+      <button type="button" class="tab-btn" role="tab" data-panel="flow"><span class="tab-icon">📊</span><span>收支分析</span></button>
+      <button type="button" class="tab-btn" role="tab" data-panel="assets"><span class="tab-icon">💰</span><span>資產總覽</span></button>
+      <button type="button" class="tab-btn" role="tab" data-panel="stock"><span class="tab-icon">📈</span><span>股票</span></button>
+      <button type="button" class="tab-btn" role="tab" data-panel="bank"><span class="tab-icon">🏦</span><span>銀行與卡債</span></button>
+    </nav>
+
+    <section class="tab-panel" id="panel-ledger" role="tabpanel" hidden>
+    <div class="card" style="margin-top:16px;">
+      <h2>記帳明細</h2>
+      <div class="ledger-form" style="margin-bottom:10px;">
+        <input type="date" id="filter-date-from" title="起始日期">
+        <span style="color:var(--text-muted); font-size:13px;">～</span>
+        <input type="date" id="filter-date-to" title="結束日期">
+        <select id="filter-category"><option value="">全部類別</option></select>
+        <input type="text" id="filter-keyword" placeholder="關鍵字搜尋(項目/備註)">
+        <button type="button" id="filter-clear" class="btn-secondary">清除篩選</button>
+      </div>
+      <div id="ledgerTable"></div>
+    </div>
+    </section>
+
+    <section class="tab-panel" id="panel-flow" role="tabpanel" hidden>
+    <div class="card" style="margin-bottom:16px;">
+      <h2 style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <span id="iexTitle">每月收支</span>
+        <span>
+          <button type="button" class="icon-btn active" id="iexBtnMonth">按月</button>
+          <button type="button" class="icon-btn" id="iexBtnYear">按年</button>
+        </span>
+      </h2>
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
+        <select id="iexRangeFrom" class="period-select"></select>
+        <span style="color:var(--text-muted); font-size:13px;">～</span>
+        <select id="iexRangeTo" class="period-select"></select>
+      </div>
+      <canvas id="incomeExpenseChart"></canvas>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <h2 style="display:flex; align-items:center; justify-content:space-between;">
+        <span id="categoryPieTitle">支出／收入項目分布</span>
+        <select id="categoryPeriodSelect" class="period-select"></select>
+      </h2>
+      <div class="pie-grid">
+        <div>
+          <div style="text-align:center; font-size:13px; color:var(--text-secondary); margin-bottom:6px;">支出</div>
+          <canvas id="expenseCategoryChart"></canvas>
+        </div>
+        <div>
+          <div style="text-align:center; font-size:13px; color:var(--text-secondary); margin-bottom:6px;">收入</div>
+          <canvas id="incomeCategoryChart"></canvas>
+        </div>
+      </div>
+      <div id="categoryDetail" class="category-detail" hidden></div>
+    </div>
+    </section>
+
+    <section class="tab-panel" id="panel-assets" role="tabpanel" hidden>
+    <div class="stat-row" id="statRow">
+      <div class="loading">資料載入中…</div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <h2>資產配置</h2>
+      <div class="alloc-toggles" id="allocToggles">
+        <label><input type="checkbox" value="現金" checked> 現金</label>
+        <label><input type="checkbox" value="銀行" checked> 銀行</label>
+        <label><input type="checkbox" value="股票" checked> 股票</label>
+        <label><input type="checkbox" value="實物資產" checked> 實物資產</label>
+      </div>
+      <canvas id="allocationChart"></canvas>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h2>淨資產趨勢(季度)</h2>
+      <canvas id="netWorthChart"></canvas>
+    </div>
+    </section>
+
+    <section class="tab-panel" id="panel-stock" role="tabpanel" hidden>
+    <div class="card" style="margin-top:16px;">
+      <h2 id="stockFormTitle">股票持股</h2>
+      <div class="empty-note" style="margin-top:-8px; margin-bottom:8px;">僅供參考,不計入淨資產總額</div>
+      <form class="ledger-form" id="stockForm" style="margin-bottom:10px;">
+        <input type="hidden" id="s-row" value="">
+        <input type="text" id="s-code" placeholder="代號" required>
+        <input type="text" id="s-name" placeholder="名稱(選填)">
+        <input type="number" id="s-shares" placeholder="股數" required>
+        <input type="number" id="s-cost" step="0.01" placeholder="成本價" required>
+        <label style="display:flex; align-items:center; gap:6px; font-size:14px;"><input type="checkbox" id="s-sync"> 同步調整元大銀行餘額</label>
+        <button type="submit" id="s-submit">新增股票</button>
+        <button type="button" id="s-cancel" class="btn-secondary" style="display:none;">取消編輯</button>
+      </form>
+      <div class="empty-note" id="stockFormMsg"></div>
+      <div id="holdingsTable"></div>
+    </div>
+    </section>
+
+    <section class="tab-panel" id="panel-bank" role="tabpanel" hidden>
+    <div class="card" style="margin-top:16px;">
+      <h2>銀行明細</h2>
+      <div id="bankTable"></div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h2>信用卡消費</h2>
+      <div class="empty-note" style="margin-top:-8px; margin-bottom:8px;">依「記帳明細」中支付方式為信用卡的紀錄自動彙總,僅供參考,不計入負債</div>
+      <div id="creditCardSummary"></div>
+    </div>
+
+    <div class="card" style="margin-top:16px;">
+      <h2>負債總覽</h2>
+      <div class="empty-note" style="margin-top:-8px; margin-bottom:8px;">僅供參考,不計入上方淨資產總額</div>
+      <div id="debtsTable"></div>
+    </div>
+    </section>
+  </div>
+
+  <script>
+    const fmt = n => (Number(n) || 0).toLocaleString('zh-TW', { maximumFractionDigits: 0 });
+    // 股票持股的金額類欄位(成本價/市值/損益)專用,固定顯示 2 位小數;股數仍沿用 fmt 顯示整數。
+    const fmtStock = n => (Number(n) || 0).toLocaleString('zh-TW', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtPct = n => ((Number(n) || 0) * 100).toFixed(1) + '%';
+
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    let allLedgerData = [];
+    let lastDashboardData = null;
+    // 記帳表單需要的小表(類別/銀行/信用卡/固定收支)由 doGet 直接嵌進網頁,不必等整包儀表板資料
+    const initialFormData = window.__ledgerWebCachedData();
+    function formData() { return lastDashboardData || initialFormData || {}; }
+    let cashEditOpen = false;
+    let editingRow = null;
+    let editingOriginalCategory = null;
+    let newCategoryConfirmed = null; // 按過「➕ 新增」的新類別 {type, name}
+    let editingStockRow = null;
+    let iexGranularity = 'month';
+    let iexRangeFrom = null;
+    let iexRangeTo = null;
+    let categoryPeriod = null;
+    let categoryDetailSel = null; // 點圓環圖展開明細時記住選了哪一塊:{ type: 支出/收入, cat }
+    const charts = {};
+
+    function renderChart(key, ctx, config) {
+      if (charts[key]) charts[key].destroy();
+      charts[key] = new Chart(ctx, config);
+    }
+
+    // 無資料時不能把 canvas 整個換成 <div>,否則之後切換篩選條件變成有資料時,
+    // document.getElementById(canvasId) 會永遠抓不到那個 canvas、圖表再也畫不回來。
+    // 改成隱藏 canvas、顯示旁邊的提示文字,canvas 元素本身永遠留在 DOM 裡。
+    function setChartEmpty(canvasId, message, key) {
+      if (key && charts[key]) { charts[key].destroy(); delete charts[key]; }
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      canvas.style.display = 'none';
+      let note = canvas.nextElementSibling;
+      if (!note || !note.classList.contains('empty-note')) {
+        note = document.createElement('div');
+        note.className = 'empty-note';
+        canvas.insertAdjacentElement('afterend', note);
+      }
+      note.textContent = message;
+      note.style.display = '';
+    }
+
+    function setChartVisible(canvasId) {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      canvas.style.display = '';
+      const note = canvas.nextElementSibling;
+      if (note && note.classList.contains('empty-note')) note.style.display = 'none';
+    }
+
+    // 主色階(深到淺),環圈圖統一從這裡取色,靠明暗區分類別
+    const PRIMARY_RAMP = ['#4A437F', '#655F96', '#817BAD', '#9C98C3', '#B8B4DA', '#D3D0F1']; // 降飽和、深端拉高避免陷入黑底
+
+    function hexToRgb(hex) {
+      const h = hex.replace('#', '');
+      return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+    }
+
+    function primaryRampColor(t) {
+      const scaled = Math.max(0, Math.min(1, t)) * (PRIMARY_RAMP.length - 1);
+      const i = Math.min(Math.floor(scaled), PRIMARY_RAMP.length - 2);
+      const frac = scaled - i;
+      const c1 = hexToRgb(PRIMARY_RAMP[i]);
+      const c2 = hexToRgb(PRIMARY_RAMP[i + 1]);
+      const mix = c1.map((v, idx) => Math.round(v + (c2[idx] - v) * frac));
+      return 'rgb(' + mix.join(',') + ')';
+    }
+
+    // 掛在支出項目分布圖上顯示最大支出的佔比與項目名稱;掛在收入項目分布圖上顯示收支淨額;掛在資產配置圖上顯示資產總額
+    const centerTextPlugin = {
+      id: 'centerText',
+      afterDraw(chart, args, opts) {
+        if (!opts) return;
+        const { ctx, chartArea: { left, right, top, bottom } } = chart;
+        const cx = (left + right) / 2;
+        const cy = (top + bottom) / 2;
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        if (opts.pct) {
+          ctx.fillStyle = cssVar('--text-primary');
+          ctx.font = '600 20px system-ui, -apple-system, sans-serif';
+          ctx.fillText(opts.pct, cx, cy - 11);
+          ctx.fillStyle = cssVar('--text-secondary');
+          ctx.font = '12px system-ui, -apple-system, sans-serif';
+          ctx.fillText(opts.label, cx, cy + 12);
+        } else if (opts.amountText) {
+          ctx.fillStyle = cssVar('--text-secondary');
+          ctx.font = '12px system-ui, -apple-system, sans-serif';
+          ctx.fillText(opts.amountLabel, cx, cy - 12);
+          ctx.fillStyle = opts.amountColor;
+          ctx.font = '600 17px system-ui, -apple-system, sans-serif';
+          ctx.fillText(opts.amountText, cx, cy + 11);
+        }
+        ctx.restore();
+      }
+    };
+
+    // 用裝置本地時區(台北)取日期,避免 toISOString() 轉 UTC 造成凌晨時段日期跳到前一天
+    function toLocalDateStr(date) {
+      const d = (date instanceof Date) ? date : new Date(date);
+      if (isNaN(d)) return '';
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+    /**
+     * 記帳方塊下方的分組選項:一次只顯示一組,預設「收支分析」,不記住上次停留的分組。
+     * 圖表在隱藏狀態下建立時寬度是 0,切換顯示後呼叫 resize() 讓它依實際寬度重畫。
+     */
+    // 資產配置的勾選項目一改,就用目前已載入的資料重畫環圈圖(預設全勾,不記住上次的勾選)
+    document.getElementById('allocToggles').addEventListener('change', () => {
+      if (lastDashboardData) renderAllocationChart(lastDashboardData.assets, lastDashboardData.banks);
+    });
+
+    const DEFAULT_TAB = 'flow';
+    function showTab(id) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const on = btn.dataset.panel === id;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => { p.hidden = p.id !== 'panel-' + id; });
+      Object.values(charts).forEach(c => c.resize());
+    }
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => showTab(btn.dataset.panel));
+    });
+    showTab(DEFAULT_TAB);
+
+    // 不等整包資料,先用嵌入的小表把固定收支按鈕畫出來
+    if (initialFormData) renderFixedEntryChips(initialFormData.fixedEntries);
+    setTimeout(function () {
+      if (!lastDashboardData) {
+        document.getElementById('statRow').innerHTML = '<div class="empty-note">目前連不上網路,資料尚未載入;下方記帳表單仍可使用,將暫存在手機並於連線恢復後自動送出。</div>';
+      }
+    }, 8000);
+
+    document.getElementById('f-date').value = toLocalDateStr(new Date());
+
+    // ---- 離線記帳暫存佇列(斷線時記帳表單先存在手機本機,連線恢復後自動補送) ----
+    const OFFLINE_QUEUE_KEY = 'offlineLedgerQueue';
+    let offlineSyncInProgress = false;
+
+    function loadOfflineQueue() {
+      try { return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]'); }
+      catch (e) { return []; }
+    }
+
+    function saveOfflineQueue(queue) {
+      localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+      updateOfflineIndicator();
+    }
+
+    function queueOfflineEntry(entry, editingRowVal) {
+      const queue = loadOfflineQueue();
+      queue.push({ id: Date.now() + '-' + Math.random().toString(36).slice(2), entry: entry, row: editingRowVal || null });
+      saveOfflineQueue(queue);
+    }
+
+    function updateOfflineIndicator() {
+      const el = document.getElementById('offlineQueueIndicator');
+      if (!el) return;
+      const n = loadOfflineQueue().length;
+      if (!n) { el.style.display = 'none'; return; }
+      el.style.display = '';
+      el.textContent = '離線佇列:' + n + ' 筆待同步' + (offlineSyncInProgress ? '(同步中…)' : (navigator.onLine ? '' : '(等待網路恢復)'));
+    }
+
+    // 用 Promise 包一層逾時保護:真的斷線時 google.script.run 不會呼叫任何 callback,
+    // 沒有這層逾時畫面會卡在「新增中…」永遠沒反應。逾時視同離線處理,存進本機佇列。
+    function callServerWithTimeout(fnName, args, timeoutMs) {
+      return new Promise(function (resolve, reject) {
+        let settled = false;
+        const timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          reject({ timeout: true });
+        }, timeoutMs);
+        const onSuccess = function (result) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(result);
+        };
+        const onFailure = function (err) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          reject({ timeout: false, err: err });
+        };
+        const runner = google.script.run.withSuccessHandler(onSuccess).withFailureHandler(onFailure);
+        runner[fnName].apply(runner, args);
+      });
+    }
+
+    function trySyncOfflineQueue() {
+      if (offlineSyncInProgress) return;
+      if (!loadOfflineQueue().length) return;
+      if (!navigator.onLine) { updateOfflineIndicator(); return; }
+
+      offlineSyncInProgress = true;
+      updateOfflineIndicator();
+
+      function syncNext() {
+        const queue = loadOfflineQueue();
+        if (!queue.length) {
+          offlineSyncInProgress = false;
+          updateOfflineIndicator();
+          const msg = document.getElementById('ledgerFormMsg');
+          if (msg) msg.textContent = '已同步完成';
+          google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+          return;
+        }
+        const item = queue[0];
+        const fnName = item.row ? 'updateLedgerEntry' : 'addLedgerEntry';
+        const args = item.row ? [item.row, item.entry] : [item.entry];
+        callServerWithTimeout(fnName, args, 10000).then(function () {
+          saveOfflineQueue(loadOfflineQueue().filter(function (x) { return x.id !== item.id; }));
+          syncNext();
+        }).catch(function () {
+          // 還是連不上,先停下這輪同步,等下一次 online 事件或定時重試再繼續
+          offlineSyncInProgress = false;
+          updateOfflineIndicator();
+        });
+      }
+      syncNext();
+    }
+
+    window.addEventListener('online', trySyncOfflineQueue);
+    setInterval(trySyncOfflineQueue, 20000);
+    updateOfflineIndicator();
+    trySyncOfflineQueue();
+
+    document.getElementById('ledgerForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const msg = document.getElementById('ledgerFormMsg');
+      const method = document.getElementById('f-method').value;
+      const account = document.getElementById('f-account').value;
+      if ((method === '銀行轉帳' || method === '信用卡') && !account) {
+        msg.textContent = method === '銀行轉帳' ? '支付方式選了銀行轉帳,請選擇轉帳銀行' : '支付方式選了信用卡,請選擇信用卡卡別';
+        return;
+      }
+
+      const type = document.getElementById('f-type').value;
+      const categoryName = document.getElementById('f-category').value.trim();
+      const isNewCategory = !!newCategoryConfirmed && newCategoryConfirmed.type === type && newCategoryConfirmed.name === categoryName;
+      const keepsOldCategory = editingRow && categoryName === editingOriginalCategory;
+      if (hasCategoryList() && !isKnownCategory(type, categoryName) && !isNewCategory && !keepsOldCategory) {
+        msg.textContent = '請從類別選單挑選,或用選單最下面的「➕ 新增」建立新類別';
+        return;
+      }
+
+      const entry = {
+        date: document.getElementById('f-date').value,
+        type: type,
+        category: categoryName,
+        newCategory: isNewCategory,
+        description: document.getElementById('f-desc').value,
+        amount: document.getElementById('f-amount').value,
+        note: document.getElementById('f-note').value,
+        currency: document.getElementById('f-currency').value,
+        method: method,
+        account: account
+      };
+      const submitBtn = document.getElementById('f-submit');
+      const wasEditing = editingRow;
+      submitBtn.disabled = true;
+      msg.textContent = wasEditing ? '更新中…' : '新增中…';
+
+      if (!navigator.onLine) {
+        queueOfflineEntry(entry, wasEditing);
+        msg.textContent = '已離線暫存,等連線恢復自動送出';
+        submitBtn.disabled = false;
+        cancelEditLedger();
+        return;
+      }
+
+      const fnName = wasEditing ? 'updateLedgerEntry' : 'addLedgerEntry';
+      const args = wasEditing ? [wasEditing, entry] : [entry];
+      callServerWithTimeout(fnName, args, 10000).then(function () {
+        msg.textContent = wasEditing ? '已更新!' : '已新增!';
+        submitBtn.disabled = false;
+        cancelEditLedger();
+        google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+      }).catch(function (info) {
+        if (info && (info.timeout || (info.err && info.err.offline))) {
+          queueOfflineEntry(entry, wasEditing);
+          msg.textContent = '已離線暫存,等連線恢復自動送出';
+          submitBtn.disabled = false;
+          cancelEditLedger();
+        } else {
+          const err = info && info.err;
+          msg.textContent = (wasEditing ? '更新失敗:' : '新增失敗:') + (err && err.message ? err.message : '未知錯誤');
+          submitBtn.disabled = false;
+        }
+      });
+    });
+
+    document.getElementById('f-cancel').addEventListener('click', cancelEditLedger);
+
+    /**
+     * 支付方式選「銀行轉帳」時,帳戶選單改列銀行資產的銀行名稱;選「信用卡」時改列信用卡分頁的卡片,
+     * 其他支付方式則整個欄位隱藏起來。keepValue 為 true 時,盡量保留目前已選的值(編輯既有資料時用)。
+     */
+    function populateAccountOptions(keepValue) {
+      const method = document.getElementById('f-method').value;
+      const wrap = document.getElementById('f-account-wrap');
+      const sel = document.getElementById('f-account');
+      const label = document.getElementById('f-account-label');
+      const currentValue = keepValue ? sel.value : '';
+
+      sel.innerHTML = '<option value="">請選擇</option>';
+
+      if (method === '銀行轉帳') {
+        wrap.style.display = '';
+        label.textContent = '轉帳銀行';
+        (formData().banks || []).forEach(b => {
+          const name = (b['銀行名稱'] || '').trim();
+          if (!name) return;
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name;
+          sel.appendChild(opt);
+        });
+      } else if (method === '信用卡') {
+        wrap.style.display = '';
+        label.textContent = '信用卡卡別';
+        (formData().creditCards || []).forEach(c => {
+          const name = (c['卡片別名'] || '').trim();
+          if (!name) return;
+          const opt = document.createElement('option');
+          opt.value = name;
+          opt.textContent = name + (c['發卡銀行'] ? '(' + c['發卡銀行'] + ')' : '');
+          sel.appendChild(opt);
+        });
+      } else {
+        wrap.style.display = 'none';
+      }
+
+      sel.value = currentValue;
+    }
+
+    document.getElementById('f-method').addEventListener('change', function () {
+      populateAccountOptions(false);
+    });
+
+    document.getElementById('f-currency').addEventListener('change', function () {
+      document.getElementById('f-amount').placeholder = this.value === 'TWD' ? '金額' : '外幣金額';
+    });
+
+    document.getElementById('f-desc').addEventListener('input', function () {
+      if (editingRow) return;
+      const val = this.value.trim();
+      const catInput = document.getElementById('f-category');
+      if (!val || catInput.value) return;
+
+      const counts = {};
+      allLedgerData.forEach(r => {
+        if ((r['項目說明'] || '').trim().toLowerCase() !== val.toLowerCase()) return;
+        const cat = r['類別'];
+        if (cat) counts[cat] = (counts[cat] || 0) + 1;
+      });
+      const type = document.getElementById('f-type').value;
+      const best = Object.keys(counts)
+        .filter(c => !hasCategoryList() || isKnownCategory(type, c))
+        .sort((a, b) => counts[b] - counts[a])[0];
+      if (best) catInput.value = best;
+    });
+
+    /**
+     * 類別選單:選項來自「類別清單」分頁,依目前的收支類型過濾,可打字即時篩選。
+     * 改用網頁自繪清單而非 <select>,是因為 Apps Script 網頁包在 iframe 裡,手機上系統原生選單要點兩下才會打開。
+     * 找不到時最下面會出現「➕ 新增『xxx』」,只有按了它,清單外的新類別才會被接受,並在送出時寫回類別清單。
+     */
+    function hasCategoryList() {
+      const cats = formData().categories;
+      return !!(cats && cats.length);
+    }
+
+    function categoriesForType(type) {
+      if (hasCategoryList()) {
+        return formData().categories.filter(c => c.type === type).map(c => c.name);
+      }
+      // 後備:沒拿到「類別清單」時,改用記帳明細裡用過的類別(依使用次數排序),避免選單空白
+      const counts = {};
+      allLedgerData.forEach(r => {
+        const cat = String(r['類別'] || '').trim();
+        if (!cat || (r['收支類型'] || '支出') !== type || cat.includes('電子發票手機條碼')) return;
+        counts[cat] = (counts[cat] || 0) + 1;
+      });
+      return Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+    }
+
+    function isKnownCategory(type, name) {
+      return categoriesForType(type).includes(name);
+    }
+
+    let categoryMenuActive = -1;
+
+    function renderCategoryMenu() {
+      const input = document.getElementById('f-category');
+      const menu = document.getElementById('f-category-menu');
+      const type = document.getElementById('f-type').value;
+      const q = input.value.trim();
+      const names = categoriesForType(type);
+      // 已經選好一個既有類別時,展開仍列出全部,方便直接換一個
+      const matched = (!q || names.includes(q)) ? names : names.filter(n => n.toLowerCase().includes(q.toLowerCase()));
+
+      const items = matched.map(n => ({ label: n, value: n, isNew: false }));
+      if (q && !names.includes(q)) items.push({ label: '➕ 新增「' + q + '」', value: q, isNew: true });
+
+      menu.innerHTML = '';
+      if (!items.length) {
+        const hint = document.createElement('div');
+        hint.className = 'combo-item hint';
+        // 整包資料還沒到、嵌入的類別清單也沒有時,先顯示載入中;資料到了 render() 會自動重畫這個選單
+        hint.textContent = (!lastDashboardData && !hasCategoryList()) ? '類別載入中…' : '尚無' + type + '類別,輸入名稱即可新增';
+        menu.appendChild(hint);
+      }
+      items.forEach((it, i) => {
+        const div = document.createElement('div');
+        div.className = 'combo-item' + (it.isNew ? ' add' : '') + (i === categoryMenuActive ? ' active' : '');
+        div.setAttribute('role', 'option');
+        div.textContent = it.label;
+        // mousedown 先擋掉,避免輸入框失焦把選單關掉、click 來不及觸發
+        div.addEventListener('mousedown', e => e.preventDefault());
+        div.addEventListener('click', () => chooseCategory(it));
+        menu.appendChild(div);
+      });
+      menu._items = items;
+      menu.hidden = false;
+    }
+
+    function chooseCategory(it) {
+      const input = document.getElementById('f-category');
+      const msg = document.getElementById('ledgerFormMsg');
+      input.value = it.value;
+      if (it.isNew) {
+        newCategoryConfirmed = { type: document.getElementById('f-type').value, name: it.value };
+        msg.textContent = '新類別「' + it.value + '」會在送出這筆記帳時加入類別清單';
+      } else {
+        newCategoryConfirmed = null;
+        if (msg.textContent.indexOf('類別') !== -1) msg.textContent = '';
+      }
+      closeCategoryMenu();
+      input.blur();
+    }
+
+    function closeCategoryMenu() {
+      const menu = document.getElementById('f-category-menu');
+      if (menu) menu.hidden = true;
+      categoryMenuActive = -1;
+    }
+
+    (function setupCategoryCombo() {
+      const input = document.getElementById('f-category');
+      const menu = document.getElementById('f-category-menu');
+      // 手機上 iframe 的第一下觸碰常常只用來「喚醒」iframe,輸入框拿不到焦點、focus 事件不會觸發;
+      // 改在手指一碰到(pointerdown)就打開選單,不依賴焦點
+      input.addEventListener('pointerdown', () => { if (menu.hidden) { categoryMenuActive = -1; renderCategoryMenu(); } });
+      input.addEventListener('focus', () => { if (menu.hidden) { categoryMenuActive = -1; renderCategoryMenu(); } });
+      input.addEventListener('input', () => { categoryMenuActive = -1; renderCategoryMenu(); });
+      // 不用 blur 關選單:iOS 在 iframe 裡會出現「剛聚焦就被失焦」的狀況,選單一打開就被關掉。
+      // 改成點到類別欄位以外的地方才關;用鍵盤 Tab 跳到別的欄位時也關
+      document.addEventListener('pointerdown', e => {
+        if (!menu.hidden && !e.target.closest('.combo')) closeCategoryMenu();
+      });
+      input.addEventListener('focusout', e => {
+        if (e.relatedTarget && !e.relatedTarget.closest('.combo')) closeCategoryMenu();
+      });
+      input.addEventListener('keydown', e => {
+        const items = menu._items || [];
+        if (menu.hidden || !items.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          const step = e.key === 'ArrowDown' ? 1 : -1;
+          categoryMenuActive = (categoryMenuActive + step + items.length) % items.length;
+          renderCategoryMenu();
+          const active = menu.querySelector('.combo-item.active');
+          if (active) active.scrollIntoView({ block: 'nearest' });
+        } else if (e.key === 'Enter' && categoryMenuActive >= 0) {
+          e.preventDefault();
+          chooseCategory(items[categoryMenuActive]);
+        } else if (e.key === 'Escape') {
+          closeCategoryMenu();
+        }
+      });
+
+      // 切換收支類型後,原本的類別若不屬於新類型就清掉,避免支出類別被記到收入
+      document.getElementById('f-type').addEventListener('change', function () {
+        const name = input.value.trim();
+        const isNew = newCategoryConfirmed && newCategoryConfirmed.name === name;
+        if (isNew) newCategoryConfirmed.type = this.value;
+        else if (name && hasCategoryList() && !isKnownCategory(this.value, name)) input.value = '';
+      });
+    })();
+
+    function renderQuickAddChips(ledger) {
+      const container = document.getElementById('quickAddChips');
+      if (!container) return;
+
+      const counts = {};
+      ledger.forEach(r => {
+        const type = r['收支類型'] || '支出';
+        const cat = (r['類別'] || '').trim();
+        const desc = (r['項目說明'] || '').trim();
+        if (!cat && !desc) return;
+        if (cat.includes('電子發票手機條碼') || desc.includes('電子發票手機條碼')) return;
+        const key = type + '|' + cat + '|' + desc;
+        if (!counts[key]) counts[key] = { type, cat, desc, count: 0 };
+        counts[key].count++;
+      });
+
+      const top = Object.values(counts).filter(c => c.count >= 2).sort((a, b) => b.count - a.count).slice(0, 8);
+      container.innerHTML = '';
+      top.forEach(c => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'icon-btn';
+        btn.textContent = c.cat + (c.desc ? ' · ' + c.desc : '');
+        btn.title = '快速帶入這組常用記帳內容';
+        btn.addEventListener('click', function () {
+          cancelEditLedger();
+          document.getElementById('f-type').value = c.type;
+          document.getElementById('f-category').value = c.cat;
+          document.getElementById('f-desc').value = c.desc;
+          document.getElementById('f-amount').focus();
+        });
+        container.appendChild(btn);
+      });
+    }
+
+    /**
+     * 固定收支快速輸入區:資料來自「固定收支」分頁(Peter 直接在 Sheet 管理,啟用欄填 N 可暫停顯示),
+     * 點按鈕只是把金額/類別/支付方式等帶入表單,日期預設今天,仍需按「新增」才會真的記帳,
+     * 不會自動送出、也不會自動排程產生。
+     */
+    function renderFixedEntryChips(fixedEntries) {
+      const container = document.getElementById('fixedEntryChips');
+      const label = document.getElementById('fixedEntriesLabel');
+      if (!container || !label) return;
+
+      const list = fixedEntries || [];
+      label.style.display = list.length ? '' : 'none';
+      container.innerHTML = '';
+
+      list.forEach(fe => {
+        const name = (fe['項目名稱'] || '').trim();
+        if (!name) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'icon-btn';
+        btn.textContent = '📌 ' + name;
+        btn.title = '帶入固定收支「' + name + '」,確認金額/日期後仍需按「新增」送出';
+        btn.addEventListener('click', function () {
+          cancelEditLedger();
+          document.getElementById('f-type').value = fe['收支類型'] || '支出';
+          document.getElementById('f-category').value = fe['類別'] || '';
+          // 固定收支表裡登記的類別若還不在類別清單,視同 Peter 已確認要新增,送出時一併寫回清單
+          const feType = fe['收支類型'] || '支出';
+          const feCat = String(fe['類別'] || '').trim();
+          if (feCat && hasCategoryList() && !isKnownCategory(feType, feCat)) newCategoryConfirmed = { type: feType, name: feCat };
+          document.getElementById('f-desc').value = fe['項目說明'] || name;
+          document.getElementById('f-currency').value = 'TWD';
+          document.getElementById('f-amount').placeholder = '金額';
+          document.getElementById('f-amount').value = fe['金額'] || '';
+          document.getElementById('f-method').value = fe['支付方式'] || '';
+          populateAccountOptions(false);
+          document.getElementById('f-account').value = fe['帳戶／卡別'] || '';
+          document.getElementById('f-note').value = fe['備註'] || '';
+          document.getElementById('ledgerForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        container.appendChild(btn);
+      });
+    }
+
+    function startEditLedger(row) {
+      const entry = allLedgerData.find(r => r._row === row);
+      if (!entry) return;
+      document.getElementById('f-row').value = row;
+      document.getElementById('f-date').value = toLocalDateStr(entry['日期']);
+      document.getElementById('f-type').value = entry['收支類型'] || '支出';
+      document.getElementById('f-category').value = entry['類別'] || '';
+      editingOriginalCategory = entry['類別'] || '';
+      newCategoryConfirmed = null;
+      document.getElementById('f-desc').value = entry['項目說明'] || '';
+      const currency = entry['幣別'] || 'TWD';
+      document.getElementById('f-currency').value = currency;
+      document.getElementById('f-amount').placeholder = currency === 'TWD' ? '金額' : '外幣金額';
+      document.getElementById('f-amount').value = (currency !== 'TWD' && entry['原幣金額']) ? entry['原幣金額'] : (entry['金額'] || '');
+      document.getElementById('f-method').value = entry['支付方式'] || '';
+      populateAccountOptions(false);
+      document.getElementById('f-account').value = entry['帳戶／卡別'] || '';
+      document.getElementById('f-note').value = entry['備註'] || '';
+
+      editingRow = row;
+      document.getElementById('ledgerFormTitle').textContent = '編輯記帳';
+      document.getElementById('f-submit').textContent = '更新';
+      document.getElementById('f-cancel').style.display = '';
+      document.getElementById('ledgerForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function cancelEditLedger() {
+      editingRow = null;
+      editingOriginalCategory = null;
+      newCategoryConfirmed = null;
+      closeCategoryMenu();
+      document.getElementById('ledgerForm').reset();
+      document.getElementById('f-row').value = '';
+      document.getElementById('f-date').value = toLocalDateStr(new Date());
+      document.getElementById('f-currency').value = 'TWD';
+      document.getElementById('f-amount').placeholder = '金額';
+      populateAccountOptions(false);
+      document.getElementById('ledgerFormTitle').textContent = '新增記帳';
+      document.getElementById('f-submit').textContent = '新增';
+      document.getElementById('f-cancel').style.display = 'none';
+    }
+
+    function deleteLedgerRow(row) {
+      if (!confirm('確定要刪除這筆記帳紀錄嗎?')) return;
+      google.script.run
+        .withSuccessHandler(function () {
+          google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+        })
+        .withFailureHandler(function (err) { alert('刪除失敗:' + err.message); })
+        .deleteLedgerEntry(row);
+    }
+
+    document.getElementById('stockForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const entry = {
+        code: document.getElementById('s-code').value,
+        name: document.getElementById('s-name').value,
+        shares: document.getElementById('s-shares').value,
+        cost: document.getElementById('s-cost').value,
+        syncBank: document.getElementById('s-sync').checked
+      };
+      const msg = document.getElementById('stockFormMsg');
+      const btn = document.getElementById('s-submit');
+      const wasEditing = editingStockRow;
+      btn.disabled = true;
+      msg.textContent = wasEditing ? '更新中…' : '新增中…';
+
+      const call = google.script.run
+        .withSuccessHandler(function () {
+          msg.textContent = wasEditing ? '已更新!' : '已新增!';
+          btn.disabled = false;
+          cancelEditStock();
+          google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+        })
+        .withFailureHandler(function (err) {
+          msg.textContent = (wasEditing ? '更新失敗:' : '新增失敗:') + err.message;
+          btn.disabled = false;
+        });
+
+      if (wasEditing) {
+        call.updateStock(wasEditing, entry);
+      } else {
+        call.addStock(entry);
+      }
+    });
+
+    document.getElementById('s-cancel').addEventListener('click', cancelEditStock);
+
+    /**
+     * 把某檔持股的代號/名稱/股數/成本帶入上方表單,表單切換成「編輯」模式,
+     * 送出時就會改呼叫 updateStock 而非 addStock。操作方式比照記帳明細的編輯功能。
+     */
+    function startEditStock(row) {
+      const holdings = (lastDashboardData && lastDashboardData.holdings) || [];
+      const entry = holdings.find(h => h._row === row);
+      if (!entry) return;
+
+      document.getElementById('s-row').value = row;
+      document.getElementById('s-code').value = entry['股票代號'] || '';
+      document.getElementById('s-name').value = entry['股票名稱'] || '';
+      document.getElementById('s-shares').value = entry['股數'] || '';
+      document.getElementById('s-cost').value = entry['成本價'] || '';
+
+      editingStockRow = row;
+      document.getElementById('stockFormTitle').textContent = '編輯股票持股';
+      document.getElementById('s-submit').textContent = '更新';
+      document.getElementById('s-cancel').style.display = '';
+      document.getElementById('stockForm').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function cancelEditStock() {
+      editingStockRow = null;
+      document.getElementById('stockForm').reset();
+      document.getElementById('s-row').value = '';
+      document.getElementById('stockFormTitle').textContent = '股票持股';
+      document.getElementById('s-submit').textContent = '新增股票';
+      document.getElementById('s-cancel').style.display = 'none';
+    }
+
+    function deleteStockRow(row) {
+      if (!confirm('確定要刪除這檔股票持股嗎?')) return;
+      const input = prompt('若這是賣出,請輸入每股賣出價,系統會把賣出金額加回元大銀行餘額。\n只是整理資料、不動餘額,請留空後按確定。', '');
+      if (input === null) return;
+      const sellPrice = Number(input) || 0;
+      google.script.run
+        .withSuccessHandler(function () {
+          google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+        })
+        .withFailureHandler(function (err) { alert('刪除失敗:' + err.message); })
+        .deleteStock(row, sellPrice);
+    }
+
+    ['filter-date-from', 'filter-date-to', 'filter-category'].forEach(function (id) {
+      document.getElementById(id).addEventListener('change', applyLedgerFilter);
+    });
+    document.getElementById('filter-keyword').addEventListener('input', applyLedgerFilter);
+    document.getElementById('filter-clear').addEventListener('click', function () {
+      document.getElementById('filter-date-from').value = '';
+      document.getElementById('filter-date-to').value = '';
+      document.getElementById('filter-category').value = '';
+      document.getElementById('filter-keyword').value = '';
+      applyLedgerFilter();
+    });
+
+    document.getElementById('iexBtnMonth').addEventListener('click', function () { setIexGranularity('month'); });
+    document.getElementById('iexBtnYear').addEventListener('click', function () { setIexGranularity('year'); });
+
+    document.getElementById('iexRangeFrom').addEventListener('change', function () {
+      iexRangeFrom = this.value;
+      if (iexRangeTo && iexRangeFrom > iexRangeTo) iexRangeTo = iexRangeFrom;
+      renderIncomeExpenseChart(allLedgerData, iexGranularity);
+    });
+    document.getElementById('iexRangeTo').addEventListener('change', function () {
+      iexRangeTo = this.value;
+      if (iexRangeFrom && iexRangeTo < iexRangeFrom) iexRangeFrom = iexRangeTo;
+      renderIncomeExpenseChart(allLedgerData, iexGranularity);
+    });
+
+    document.getElementById('categoryPeriodSelect').addEventListener('change', function () {
+      categoryPeriod = this.value;
+      categoryDetailSel = null;
+      renderCategoryPieChartsForSelectedPeriod(allLedgerData, iexGranularity);
+    });
+
+    function setIexGranularity(g) {
+      iexGranularity = g;
+      categoryDetailSel = null;
+      document.getElementById('iexBtnMonth').classList.toggle('active', g === 'month');
+      document.getElementById('iexBtnYear').classList.toggle('active', g === 'year');
+      document.getElementById('iexTitle').textContent = g === 'year' ? '每年收支' : '每月收支';
+      renderIncomeExpenseChart(allLedgerData, iexGranularity);
+      renderCategoryPieCharts(allLedgerData, iexGranularity);
+    }
+
+    function showError(err) {
+      document.getElementById('statRow').innerHTML = '<div class="empty-note">資料讀取失敗:' + err.message + '</div>';
+    }
+
+    function render(data) {
+      lastDashboardData = data;
+      renderStats(data);
+      renderNetWorthChart(data.history);
+      renderAllocationChart(data.assets, data.banks);
+      renderIncomeExpenseChart(data.ledger, iexGranularity);
+      renderCategoryPieCharts(data.ledger, iexGranularity);
+      renderHoldingsTable(data.holdings);
+      renderLedgerTable(data.ledger);
+      renderQuickAddChips(data.ledger);
+      renderFixedEntryChips(data.fixedEntries);
+      renderBankTable(data.banks);
+      renderDebtsTable(data.debts);
+      renderCreditCardSummary(data.ledger, data.creditCards);
+      populateAccountOptions(true);
+      // 資料載入前就打開的類別選單,換成最新清單
+      const catMenu = document.getElementById('f-category-menu');
+      if (catMenu && !catMenu.hidden) renderCategoryMenu();
+    }
+
+    function renderStats(data) {
+      const latest = data.history[data.history.length - 1] || {};
+      const cash = latest['現金'] || 0;
+      const bank = latest['銀行資產'] || 0;
+      const stock = latest['股票市值'] || 0;
+      const physical = latest['實物資產'] || 0;
+      const netWorth = latest['淨資產總額'] || (cash + bank + physical);
+
+      const prev = data.history[data.history.length - 2];
+      let deltaHtml = '';
+      if (prev) {
+        const delta = netWorth - (prev['淨資產總額'] || 0);
+        const cls = delta >= 0 ? 'good' : 'bad';
+        const arrow = delta >= 0 ? '▲' : '▼';
+        deltaHtml = '<div class="pl-tag ' + cls + '">' + arrow + ' NT$ ' + fmt(Math.abs(delta)) + ' 較上次</div>';
+      }
+
+      const cashAssets = (data.assets || []).filter(a => (a['分類'] || '').trim() === '現金');
+      let cashHtml;
+      if (cashEditOpen && cashAssets.length) {
+        const rowsHtml = cashAssets.map(a => `
+          <div class="asset-edit-row" data-row="${a._row}">
+            <span class="asset-edit-label">${a['項目'] || '現金'}</span>
+            <input type="number" step="1" value="${Number(a['金額']) || 0}">
+          </div>
+        `).join('');
+        cashHtml = `
+          <div class="label">現金</div>
+          <div id="cashEditRows">${rowsHtml}</div>
+          <div class="asset-edit-actions">
+            <button type="button" class="icon-btn" id="cashEditSaveBtn" onclick="saveCashEdit()">儲存</button>
+            <button type="button" class="icon-btn btn-secondary" onclick="toggleCashEdit()">取消</button>
+          </div>
+        `;
+      } else {
+        const editBtn = cashAssets.length
+          ? '<button type="button" class="icon-btn stat-edit-btn" onclick="toggleCashEdit()" title="修改現金金額">✎</button>'
+          : '';
+        cashHtml = `
+          <div class="label">現金${editBtn}</div>
+          <div class="value">NT$ ${fmt(cash)}</div>
+        `;
+      }
+
+      document.getElementById('statRow').innerHTML = `
+        <div class="stat-tile hero">
+          <div class="label">淨資產總額</div>
+          <div class="value">NT$ ${fmt(netWorth)}</div>
+          ${deltaHtml}
+          <div class="sub">現金 + 銀行 + 實物資產(不含股票)</div>
+        </div>
+        <div class="stat-tile">
+          ${cashHtml}
+        </div>
+        <div class="stat-tile">
+          <div class="label">銀行資產</div>
+          <div class="value">NT$ ${fmt(bank)}</div>
+        </div>
+        <div class="stat-tile">
+          <div class="label">股票市值</div>
+          <div class="value">NT$ ${fmt(stock)}</div>
+          <div class="sub">不計入淨資產總額</div>
+        </div>
+      `;
+    }
+
+    function toggleCashEdit() {
+      cashEditOpen = !cashEditOpen;
+      if (lastDashboardData) renderStats(lastDashboardData);
+    }
+
+    function saveCashEdit() {
+      const rowEls = Array.from(document.querySelectorAll('#cashEditRows .asset-edit-row'));
+      const tasks = rowEls.map(el => ({
+        row: Number(el.dataset.row),
+        amount: Number(el.querySelector('input').value) || 0
+      }));
+      const saveBtn = document.getElementById('cashEditSaveBtn');
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '儲存中…'; }
+
+      function saveNext(i) {
+        if (i >= tasks.length) {
+          cashEditOpen = false;
+          google.script.run.withSuccessHandler(render).withFailureHandler(showError).getDashboardData();
+          return;
+        }
+        google.script.run
+          .withSuccessHandler(function () { saveNext(i + 1); })
+          .withFailureHandler(function (err) {
+            showError(err);
+            if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '儲存'; }
+          })
+          .updateAssetAmount(tasks[i].row, tasks[i].amount);
+      }
+      saveNext(0);
+    }
+
+    function renderNetWorthChart(history) {
+      const ctx = document.getElementById('netWorthChart');
+      if (!ctx) return;
+      if (!history.length) { setChartEmpty('netWorthChart', '尚無歷史快照資料', 'netWorth'); return; }
+      setChartVisible('netWorthChart');
+
+      const byQuarter = {};
+      history.forEach(h => {
+        const d = new Date(h['日期']);
+        if (isNaN(d)) return;
+        const q = Math.floor(d.getMonth() / 3) + 1;
+        const key = d.getFullYear() + ' Q' + q;
+        if (!byQuarter[key] || d > byQuarter[key]._d) {
+          byQuarter[key] = { _d: d, value: h['淨資產總額'] };
+        }
+      });
+      const labels = Object.keys(byQuarter).sort();
+
+      renderChart('netWorth', ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: '淨資產',
+            data: labels.map(l => byQuarter[l].value),
+            borderColor: cssVar('--seq-450'),
+            backgroundColor: cssVar('--seq-100'),
+            fill: true,
+            tension: 0.3,
+            borderWidth: 2,
+            pointRadius: 3,
+            pointHoverRadius: 5
+          }]
+        },
+        options: {
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: cssVar('--text-muted') } },
+            y: { grid: { color: cssVar('--gridline') }, ticks: { color: cssVar('--text-muted') } }
+          }
+        }
+      });
+    }
+
+    function renderAllocationChart(assets, banks) {
+      const totals = { 現金: 0, 銀行: 0, 股票: 0, 實物資產: 0 };
+      assets.forEach(a => {
+        const cat = a['分類'];
+        if (cat in totals) totals[cat] += Number(a['金額']) || 0;
+      });
+      (banks || []).forEach(b => { totals['銀行'] += Number(b['金額']) || 0; });
+
+      const ctx = document.getElementById('allocationChart');
+      if (!ctx) return;
+      if (Object.values(totals).every(v => v === 0)) { setChartEmpty('allocationChart', '尚無資產資料', 'allocation'); return; }
+
+      // 只畫上方有勾選的項目;每一類固定用自己的色階位置,勾掉別的項目時顏色不會跟著跳動
+      const rampStepOf = { 現金: 0, 銀行: 1, 股票: 0.4, 實物資產: 0.6 };
+      const checked = Array.from(document.querySelectorAll('#allocToggles input:checked')).map(i => i.value);
+      const labels = Object.keys(totals).filter(k => checked.includes(k));
+      const values = labels.map(k => totals[k]);
+      if (!labels.length) { setChartEmpty('allocationChart', '請至少勾選一個項目', 'allocation'); return; }
+      setChartVisible('allocationChart');
+
+      // 金額最大的那項改用強調色階凸顯
+      const maxIdx = values.indexOf(Math.max(...values));
+      const backgroundColor = labels.map((k, i) => i === maxIdx ? cssVar('--flow-accent') : primaryRampColor(rampStepOf[k]));
+      // 中心顯示勾選項目的加總(預設四項全勾、含股票市值,與上方「淨資產總額」不含股票的算法不同)
+      const assetTotal = values.reduce((sum, v) => sum + v, 0);
+
+      renderChart('allocation', ctx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor,
+            borderColor: cssVar('--surface-1'),
+            borderWidth: 2
+          }]
+        },
+        plugins: [centerTextPlugin],
+        options: {
+          plugins: {
+            legend: { position: 'bottom', labels: { color: cssVar('--text-secondary') } },
+            centerText: { amountLabel: '資產總額', amountText: fmt(assetTotal), amountColor: cssVar('--text-primary') }
+          }
+        }
+      });
+    }
+
+    function periodKeyOf(date, granularity) {
+      return granularity === 'year' ? String(date.getFullYear())
+        : date.getFullYear() + '/' + String(date.getMonth() + 1).padStart(2, '0');
+    }
+
+    function populateIexRangeSelects(ledger, granularity) {
+      const keys = getAllPeriodKeys(ledger, granularity).slice().reverse(); // 轉成由舊到新排序
+      const fromSel = document.getElementById('iexRangeFrom');
+      const toSel = document.getElementById('iexRangeTo');
+
+      if (!keys.length) {
+        fromSel.innerHTML = '';
+        toSel.innerHTML = '';
+        iexRangeFrom = null;
+        iexRangeTo = null;
+        return;
+      }
+
+      if (!iexRangeFrom || !keys.includes(iexRangeFrom)) iexRangeFrom = keys[Math.max(0, keys.length - 6)];
+      if (!iexRangeTo || !keys.includes(iexRangeTo)) iexRangeTo = keys[keys.length - 1];
+      if (iexRangeFrom > iexRangeTo) iexRangeFrom = iexRangeTo;
+
+      const label = k => granularity === 'year' ? k + ' 年' : k;
+      const optionsHtml = keys.map(k => '<option value="' + k + '">' + label(k) + '</option>').join('');
+      fromSel.innerHTML = optionsHtml;
+      toSel.innerHTML = optionsHtml;
+      fromSel.value = iexRangeFrom;
+      toSel.value = iexRangeTo;
+    }
+
+    function renderIncomeExpenseChart(ledger, granularity) {
+      const byPeriod = {};
+      ledger.forEach(row => {
+        const d = new Date(row['日期']);
+        if (isNaN(d)) return;
+        const key = periodKeyOf(d, granularity);
+        byPeriod[key] = byPeriod[key] || { income: 0, expense: 0 };
+        const amt = Number(row['金額']) || 0;
+        if (row['收支類型'] === '收入') byPeriod[key].income += amt;
+        else byPeriod[key].expense += amt;
+      });
+
+      populateIexRangeSelects(ledger, granularity);
+
+      let periods = Object.keys(byPeriod).sort();
+      if (iexRangeFrom) periods = periods.filter(p => p >= iexRangeFrom);
+      if (iexRangeTo) periods = periods.filter(p => p <= iexRangeTo);
+
+      const ctx = document.getElementById('incomeExpenseChart');
+      if (!ctx) return;
+      if (!periods.length) { setChartEmpty('incomeExpenseChart', '尚無記帳資料', 'incomeExpense'); return; }
+      setChartVisible('incomeExpenseChart');
+
+      renderChart('incomeExpense', ctx, {
+        type: 'bar',
+        data: {
+          labels: periods,
+          datasets: [
+            { label: '收入', data: periods.map(p => byPeriod[p].income), backgroundColor: cssVar('--flow-accent'), borderRadius: 4 },
+            { label: '支出', data: periods.map(p => byPeriod[p].expense), backgroundColor: cssVar('--accent-ui'), borderRadius: 4 }
+          ]
+        },
+        options: {
+          plugins: { legend: { position: 'bottom', labels: { color: cssVar('--text-secondary') } } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: cssVar('--text-muted') } },
+            y: { grid: { color: cssVar('--gridline') }, ticks: { color: cssVar('--text-muted') } }
+          }
+        }
+      });
+    }
+
+    function getAllPeriodKeys(ledger, granularity) {
+      const keys = new Set();
+      ledger.forEach(row => {
+        const d = new Date(row['日期']);
+        if (!isNaN(d)) keys.add(periodKeyOf(d, granularity));
+      });
+      return Array.from(keys).sort().reverse();
+    }
+
+    function populateCategoryPeriodSelect(ledger, granularity) {
+      const sel = document.getElementById('categoryPeriodSelect');
+      const keys = getAllPeriodKeys(ledger, granularity);
+      if (!categoryPeriod || !keys.includes(categoryPeriod)) categoryPeriod = keys[0] || null;
+      sel.innerHTML = keys.map(k => '<option value="' + k + '">' + (granularity === 'year' ? k + ' 年' : k) + '</option>').join('');
+      sel.value = categoryPeriod || '';
+    }
+
+    function renderCategoryPieCharts(ledger, granularity) {
+      populateCategoryPeriodSelect(ledger, granularity);
+      renderCategoryPieChartsForSelectedPeriod(ledger, granularity);
+    }
+
+    function renderCategoryPieChartsForSelectedPeriod(ledger, granularity) {
+      const titleEl = document.getElementById('categoryPieTitle');
+      const periodKey = categoryPeriod;
+
+      if (!periodKey) {
+        titleEl.textContent = '支出／收入項目分布';
+        renderOneCategoryPie('expenseCategory', 'expenseCategoryChart', {}, '尚無支出資料');
+        renderOneCategoryPie('incomeCategory', 'incomeCategoryChart', {}, '尚無收入資料');
+        return;
+      }
+
+      titleEl.textContent = (granularity === 'year' ? periodKey + ' 年' : periodKey) + ' 支出／收入項目分布';
+
+      const expenseTotals = {};
+      const incomeTotals = {};
+      ledger.forEach(row => {
+        const d = new Date(row['日期']);
+        if (isNaN(d) || periodKeyOf(d, granularity) !== periodKey) return;
+        const cat = row['類別'] || '未分類';
+        const amt = Number(row['金額']) || 0;
+        if (row['收支類型'] === '收入') incomeTotals[cat] = (incomeTotals[cat] || 0) + amt;
+        else expenseTotals[cat] = (expenseTotals[cat] || 0) + amt;
+      });
+
+      const expenseSum = Object.values(expenseTotals).reduce((s, v) => s + v, 0);
+      const incomeSum = Object.values(incomeTotals).reduce((s, v) => s + v, 0);
+      const netAmount = incomeSum - expenseSum;
+
+      renderOneCategoryPie('expenseCategory', 'expenseCategoryChart', expenseTotals, '尚無支出資料');
+      renderOneCategoryPie('incomeCategory', 'incomeCategoryChart', incomeTotals, '尚無收入資料', netAmount);
+      renderCategoryDetail(ledger, granularity);
+    }
+
+    function toggleCategoryDetail(type, cat) {
+      const same = categoryDetailSel && categoryDetailSel.type === type && categoryDetailSel.cat === cat;
+      categoryDetailSel = same ? null : { type, cat };
+      renderCategoryDetail(allLedgerData, iexGranularity);
+      if (categoryDetailSel) document.getElementById('categoryDetail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function closeCategoryDetail() {
+      categoryDetailSel = null;
+      renderCategoryDetail(allLedgerData, iexGranularity);
+    }
+
+    /** 圓環圖點選某一塊後,在卡片下方列出目前選定期間內該類別的記帳明細(唯讀)。 */
+    function renderCategoryDetail(ledger, granularity) {
+      const el = document.getElementById('categoryDetail');
+      if (!el) return;
+      if (!categoryDetailSel || !categoryPeriod) { el.hidden = true; el.innerHTML = ''; return; }
+
+      const { type, cat } = categoryDetailSel;
+      const rows = (ledger || []).filter(r => {
+        const d = new Date(r['日期']);
+        if (isNaN(d) || periodKeyOf(d, granularity) !== categoryPeriod) return false;
+        const rowType = r['收支類型'] === '收入' ? '收入' : '支出';
+        return rowType === type && (r['類別'] || '未分類') === cat;
+      }).sort((a, b) => (Number(b['金額']) || 0) - (Number(a['金額']) || 0)); // 金額由大到小
+
+      const total = rows.reduce((sum, r) => sum + (Number(r['金額']) || 0), 0);
+      const periodLabel = granularity === 'year' ? categoryPeriod + ' 年' : categoryPeriod;
+      const esc = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+      let html = '<div class="category-detail-head"><span>' + esc(periodLabel) + '・' + type + '・<strong>' + esc(cat) +
+        '</strong>:共 ' + rows.length + ' 筆,NT$ ' + fmt(total) + '</span>' +
+        '<button type="button" class="icon-btn btn-secondary" onclick="closeCategoryDetail()">✕ 收起</button></div>';
+      html += '<div class="category-detail-scroll"><table><thead><tr><th>日期</th><th>項目說明</th><th class="num">金額</th><th>支付方式</th><th>備註</th></tr></thead><tbody>';
+      rows.forEach(r => {
+        html += '<tr><td>' + esc(toLocalDateStr(r['日期'])) + '</td><td>' + esc(r['項目說明']) +
+          '</td><td class="num">' + fmt(r['金額']) + '</td><td>' + esc(r['支付方式']) + '</td><td>' + esc(r['備註']) + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+      el.innerHTML = html;
+      el.hidden = false;
+    }
+
+    function renderOneCategoryPie(key, canvasId, totals, emptyText, netAmount) {
+      const ctx = document.getElementById(canvasId);
+      if (!ctx) return;
+      // 依金額由大到小排序,環圈圖從深到淺呈現量級
+      const entries = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+      if (!entries.length) { setChartEmpty(canvasId, emptyText, key); return; }
+      setChartVisible(canvasId);
+
+      const labels = entries.map(e => e[0]);
+      const values = entries.map(e => e[1]);
+      const total = values.reduce((s, v) => s + v, 0);
+      const isExpense = key === 'expenseCategory';
+
+      const backgroundColor = labels.map((_, i) => {
+        if (isExpense && i === 0) return cssVar('--flow-accent'); // 支出第一名用強調色階(亮)凸顯
+        if (isExpense && i === 1) return cssVar('--flow-accent-2'); // 支出第二名用強調色階(暗)
+        const t = labels.length > 1 ? i / (labels.length - 1) : 0.4;
+        return primaryRampColor(t);
+      });
+
+      const pluginsList = [];
+      const centerTextOpt = {};
+      if (isExpense) {
+        pluginsList.push(centerTextPlugin);
+        centerTextOpt.centerText = { pct: fmtPct(values[0] / total), label: labels[0] };
+      } else if (key === 'incomeCategory' && netAmount !== undefined) {
+        const isNonNegative = netAmount >= 0;
+        pluginsList.push(centerTextPlugin);
+        centerTextOpt.centerText = {
+          amountText: (isNonNegative ? '+' : '-') + fmt(Math.abs(netAmount)),
+          amountColor: isNonNegative ? '#ffffff' : cssVar('--accent-orange'),
+          amountLabel: '收支淨額'
+        };
+      }
+
+      renderChart(key, ctx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data: values,
+            backgroundColor,
+            borderColor: cssVar('--surface-1'),
+            borderWidth: 2
+          }]
+        },
+        plugins: pluginsList,
+        options: {
+          // 點環圈的某一塊 → 展開該類別在目前期間的記帳明細
+          onClick: (evt, elements) => {
+            if (!elements.length) return;
+            toggleCategoryDetail(isExpense ? '支出' : '收入', labels[elements[0].index]);
+          },
+          onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length ? 'pointer' : 'default'; },
+          plugins: Object.assign(
+            { legend: { position: 'bottom', labels: { color: cssVar('--text-secondary'), boxWidth: 12, font: { size: 11 } } } },
+            centerTextOpt
+          )
+        }
+      });
+    }
+
+    function renderHoldingsTable(holdings) {
+      const el = document.getElementById('holdingsTable');
+      if (!holdings.length) { el.innerHTML = '<div class="empty-note">尚無持股資料</div>'; return; }
+
+      const totalValue = holdings.reduce((sum, h) => sum + (Number(h['市值']) || 0), 0);
+      const totalPL = holdings.reduce((sum, h) => sum + (Number(h['損益']) || 0), 0);
+      const totalCls = totalPL >= 0 ? 'good' : 'bad';
+      const totalArrow = totalPL >= 0 ? '▲' : '▼';
+
+      let html = '<table><thead><tr><th>代號</th><th>名稱</th><th class="num">股數</th><th class="num">成本價</th><th class="num">市值</th><th class="num">損益</th><th class="num">損益率</th><th></th></tr></thead><tbody>';
+      holdings.forEach(h => {
+        const pl = Number(h['損益']) || 0;
+        const cls = pl >= 0 ? 'good' : 'bad';
+        const arrow = pl >= 0 ? '▲' : '▼';
+        html += `<tr>
+          <td>${h['股票代號'] || ''}</td>
+          <td>${h['股票名稱'] || ''}</td>
+          <td class="num">${fmt(h['股數'])}</td>
+          <td class="num">${fmtStock(h['成本價'])}</td>
+          <td class="num">${fmtStock(h['市值'])}</td>
+          <td class="num"><span class="pl-tag ${cls}">${arrow} ${fmtStock(Math.abs(pl))}</span></td>
+          <td class="num">${fmtPct(h['損益率'])}</td>
+          <td class="row-actions">
+            <button type="button" class="icon-btn" onclick="startEditStock(${h._row})">編輯</button>
+            <button type="button" class="icon-btn danger" onclick="deleteStockRow(${h._row})">刪除</button>
+          </td>
+        </tr>`;
+      });
+      html += `<tr>
+        <td><strong>合計</strong></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td class="num"><strong>${fmtStock(totalValue)}</strong></td>
+        <td class="num"><span class="pl-tag ${totalCls}"><strong>${totalArrow} ${fmtStock(Math.abs(totalPL))}</strong></span></td>
+        <td></td>
+        <td></td>
+      </tr>`;
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    }
+
+    /**
+     * 依「記帳明細」中支付方式為信用卡的紀錄,依帳戶／卡別分組加總,並比對「信用卡」分頁
+     * 找出每張卡的發卡銀行,做成一排小卡片(本月消費 + 累計消費),消費金額高的排前面。
+     */
+    function renderCreditCardSummary(ledger, creditCards) {
+      const el = document.getElementById('creditCardSummary');
+      if (!el) return;
+
+      const expenses = (ledger || []).filter(r => r['支付方式'] === '信用卡' && (r['帳戶／卡別'] || '').trim());
+      if (!expenses.length) { el.innerHTML = '<div class="empty-note">尚無信用卡消費紀錄</div>'; return; }
+
+      const cardBankMap = {};
+      (creditCards || []).forEach(c => {
+        const name = (c['卡片別名'] || '').trim();
+        if (name) cardBankMap[name] = c['發卡銀行'] || '';
+      });
+
+      const now = new Date();
+      const curMonthKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+
+      const totals = {};
+      expenses.forEach(r => {
+        const card = (r['帳戶／卡別'] || '').trim();
+        const amount = Number(r['金額']) || 0;
+        const d = new Date(r['日期']);
+        const monthKey = isNaN(d) ? '' : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        if (!totals[card]) totals[card] = { month: 0, total: 0 };
+        totals[card].total += amount;
+        if (monthKey === curMonthKey) totals[card].month += amount;
+      });
+
+      const cardNames = Object.keys(totals).sort((a, b) => totals[b].total - totals[a].total);
+
+      let html = '<div class="stat-row">';
+      cardNames.forEach(name => {
+        const bank = cardBankMap[name] || '';
+        html += `
+          <div class="stat-tile">
+            <div class="label">${name}${bank ? ' · ' + bank : ''}</div>
+            <div class="value">NT$ ${fmt(totals[name].month)}</div>
+            <div class="sub">本月消費;累計 NT$ ${fmt(totals[name].total)}</div>
+          </div>
+        `;
+      });
+      html += '</div>';
+      el.innerHTML = html;
+    }
+
+    function renderBankTable(banks) {
+      const el = document.getElementById('bankTable');
+      if (!banks || !banks.length) { el.innerHTML = '<div class="empty-note">尚無銀行資料</div>'; return; }
+
+      const total = banks.reduce((sum, b) => sum + (Number(b['金額']) || 0), 0);
+      let html = '<table><thead><tr><th>銀行名稱</th><th class="num">金額</th><th>備註</th></tr></thead><tbody>';
+      banks.forEach(b => {
+        html += `<tr>
+          <td>${b['銀行名稱'] || ''}</td>
+          <td class="num">${fmt(b['金額'])}</td>
+          <td>${b['備註'] || ''}</td>
+        </tr>`;
+      });
+      html += `<tr><td><strong>合計</strong></td><td class="num"><strong>${fmt(total)}</strong></td><td></td></tr>`;
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    }
+
+    function renderLedgerTable(ledger) {
+      allLedgerData = ledger;
+      populateCategoryFilter(ledger);
+      applyLedgerFilter();
+    }
+
+    function populateCategoryFilter(ledger) {
+      const sel = document.getElementById('filter-category');
+      const current = sel.value;
+      const cats = Array.from(new Set(ledger.map(r => r['類別']).filter(Boolean))).sort();
+      sel.innerHTML = '<option value="">全部類別</option>' + cats.map(c => '<option value="' + c + '">' + c + '</option>').join('');
+      if (cats.includes(current)) sel.value = current;
+    }
+
+    function applyLedgerFilter() {
+      const from = document.getElementById('filter-date-from').value;
+      const to = document.getElementById('filter-date-to').value;
+      const cat = document.getElementById('filter-category').value;
+      const keyword = document.getElementById('filter-keyword').value.trim().toLowerCase();
+
+      let rows = allLedgerData.filter(r => {
+        const dateStr = toLocalDateStr(r['日期']);
+        if (from && dateStr < from) return false;
+        if (to && dateStr > to) return false;
+        if (cat && r['類別'] !== cat) return false;
+        if (keyword) {
+          const haystack = [r['項目說明'], r['備註'], r['類別']].filter(Boolean).join(' ').toLowerCase();
+          if (!haystack.includes(keyword)) return false;
+        }
+        return true;
+      });
+
+      rows.sort((a, b) => new Date(b['日期']) - new Date(a['日期']));
+
+      const hasFilter = !!(from || to || cat || keyword);
+      const display = hasFilter ? rows : rows.slice(0, 10);
+
+      renderLedgerRows(display, hasFilter, rows.length);
+    }
+
+    function renderLedgerRows(rows, hasFilter, totalCount) {
+      const el = document.getElementById('ledgerTable');
+      if (!rows.length) {
+        el.innerHTML = '<div class="empty-note">' + (hasFilter ? '沒有符合篩選條件的紀錄' : '尚無記帳資料') + '</div>';
+        return;
+      }
+
+      let html = '<table><thead><tr><th>日期</th><th>類別</th><th>項目</th><th class="num">金額</th><th>支付方式</th><th>帳戶／卡別</th><th>備註</th><th></th></tr></thead><tbody>';
+      rows.forEach(r => {
+        const d = new Date(r['日期']);
+        const dateStr = isNaN(d) ? r['日期'] : d.toLocaleDateString('zh-TW');
+        const sign = r['收支類型'] === '支出' ? '-' : '+';
+        const fx = r['幣別'] ? `<div style="font-size:11px; color:var(--text-muted);">${r['幣別']} ${fmt(r['原幣金額'])}</div>` : '';
+        html += `<tr>
+          <td>${dateStr}</td>
+          <td>${r['類別'] || ''}</td>
+          <td>${r['項目說明'] || ''}</td>
+          <td class="num">${sign}${fmt(r['金額'])}${fx}</td>
+          <td>${r['支付方式'] || ''}</td>
+          <td>${r['帳戶／卡別'] || ''}</td>
+          <td>${r['備註'] || ''}</td>
+          <td class="row-actions">
+            <button type="button" class="icon-btn" onclick="startEditLedger(${r._row})">編輯</button>
+            <button type="button" class="icon-btn danger" onclick="deleteLedgerRow(${r._row})">刪除</button>
+          </td>
+        </tr>`;
+      });
+      if (!hasFilter && totalCount > 10) {
+        html += '<tr><td colspan="8" class="empty-note">僅顯示最近 10 筆,使用上方篩選查看更多</td></tr>';
+      }
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    }
+
+    function renderDebtsTable(debts) {
+      const el = document.getElementById('debtsTable');
+      if (!debts || !debts.length) { el.innerHTML = '<div class="empty-note">尚無負債資料</div>'; return; }
+
+      const total = debts.reduce((sum, d) => sum + (Number(d['剩餘本金']) || 0), 0);
+      let html = '<table><thead><tr><th>貸款項目</th><th class="num">原始金額</th><th class="num">剩餘本金</th><th class="num">利率</th><th class="num">每月還款</th><th>備註</th></tr></thead><tbody>';
+      debts.forEach(d => {
+        html += `<tr>
+          <td>${d['貸款項目'] || ''}</td>
+          <td class="num">${fmt(d['原始金額'])}</td>
+          <td class="num">${fmt(d['剩餘本金'])}</td>
+          <td class="num">${fmtPct(d['利率'])}</td>
+          <td class="num">${fmt(d['每月還款'])}</td>
+          <td>${d['備註'] || ''}</td>
+        </tr>`;
+      });
+      html += `<tr><td><strong>合計</strong></td><td></td><td class="num"><strong>${fmt(total)}</strong></td><td></td><td></td><td></td></tr>`;
+      html += '</tbody></table>';
+      el.innerHTML = html;
+    }
+  </script>
+</body>
+</html>

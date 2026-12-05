@@ -3,7 +3,7 @@
  * 記帳資料(script.google.com 的 API)不經過這裡快取,由 shim.js 自己處理離線狀況。
  * CACHE_VERSION 由 build-web.js 每次產生時自動換掉,讓手機抓到新版畫面。
  */
-const CACHE_VERSION = '17f082e493c2';
+const CACHE_VERSION = '9bb1cd9d73a4';
 const CACHE_NAME = 'ledger-web-' + CACHE_VERSION;
 const SHELL_FILES = [
   './',

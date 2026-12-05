@@ -43,6 +43,17 @@
     return err;
   }
 
+  function showSheetLink(data) {
+    const url = data && data.sheetUrl;
+    if (!url || url.indexOf('https://docs.google.com/') !== 0) return;
+    whenReady(function () {
+      const link = document.getElementById('lwSheetLink');
+      if (!link) return;
+      link.href = url;
+      link.style.display = '';
+    });
+  }
+
   function parseResponse(res) {
     return res.text().then(function (text) {
       let data;
@@ -73,12 +84,14 @@
             storageSet(DATA_CACHE_TIME_KEY, new Date().toISOString());
           }
           hideOfflineBanner();
+          showSheetLink(data);
           return data;
         });
       }, function () {
         const cached = loadCachedData();
         if (cached) {
           showOfflineBanner(storageGet(DATA_CACHE_TIME_KEY));
+          showSheetLink(cached);
           return cached;
         }
         throw offlineError();

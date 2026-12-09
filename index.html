@@ -1019,8 +1019,10 @@
           const feCat = String(fe['類別'] || '').trim();
           if (feCat && hasCategoryList() && !isKnownCategory(feType, feCat)) newCategoryConfirmed = { type: feType, name: feCat };
           document.getElementById('f-desc').value = fe['項目說明'] || name;
-          document.getElementById('f-currency').value = 'TWD';
-          document.getElementById('f-amount').placeholder = '金額';
+          // 固定收支表沒填「幣別」就當作台幣,保留舊資料不用補欄位也能正常運作
+          const feCurrency = String(fe['幣別'] || 'TWD').trim().toUpperCase() || 'TWD';
+          document.getElementById('f-currency').value = feCurrency;
+          document.getElementById('f-amount').placeholder = feCurrency === 'TWD' ? '金額' : '外幣金額';
           document.getElementById('f-amount').value = fe['金額'] || '';
           document.getElementById('f-method').value = fe['支付方式'] || '';
           populateAccountOptions(false);
